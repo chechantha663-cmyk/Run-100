@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ហ្គេមរត់ឆ្លងឧបសគ្គ - Jungle Runner Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            color: #fff;
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 15px;
+        }
+
+        .header h1 {
+            font-size: 28px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            color: #f1c40f;
+            margin-bottom: 5px;
+        }
+
+        .header p {
+            font-size: 14px;
+            color: #e0e0e0;
+        }
+
+        #game-card {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            border-radius: 16px;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.4);
+            border: 1px solid rgba(255,255,255,0.2);
+            position: relative;
+        }
+
+        #canvas-container {
+            position: relative;
+            width: 800px;
+            height: 400px;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: inset 0 0 20px rgba(0,0,0,0.6);
+            background: #000;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .controls-hint {
+            margin-top: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.3);
+            padding: 10px 20px;
+            border-radius: 10px;
+            font-size: 14px;
+        }
+
+        .key-badge {
+            background: #f1c40f;
+            color: #2c3e50;
+            padding: 4px 10px;
+            border-radius: 6px;
+            font-weight: bold;
+            display: inline-block;
+            box-shadow: 0 3px 0 #d4ac0d;
+        }
+
+        .btn-restart {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            padding: 15px 35px;
+            font-size: 22px;
+            font-weight: bold;
+            color: #fff;
+            background: linear-gradient(135deg, #27ae60, #2ecc71);
+            border: none;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 6px 0 #1e8449, 0 10px 20px rgba(0,0,0,0.4);
+            display: none;
+            z-index: 10;
+            transition: all 0.2s;
+        }
+
+        .btn-restart:hover {
+            transform: translate(-50%, -53%);
+            box-shadow: 0 8px 0 #1e8449, 0 15px 25px rgba(0,0,0,0.5);
+        }
+
+        .btn-restart:active {
+            transform: translate(-50%, -48%);
+            box-shadow: 0 2px 0 #1e8449, 0 5px 10px rgba(0,0,0,0.4);
+        }
+
+        @media (max-width: 850px) {
+            #canvas-container {
+                width: 100%;
+                max-width: 600px;
+                height: 300px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>🏃‍♂️ ហ្គេមរត់ឆ្លងព្រៃ និងប្រមូលកាក់ (Jungle Runner)</h1>
+        <p>រត់គេចពីឧបសគ្គ ប្រមូលកាក់ និងរត់ឱ្យដល់ទីបញ្ចប់!</p>
+    </div>
+
+    <div id="game-card">
+        <div id="canvas-container">
+            <canvas id="gameCanvas" width="800" height="400"></canvas>
+            <button id="restartBtn" class="btn-restart" onclick="resetGame()">លេងម្តងទៀត 🔄</button>
+        </div>
+
+        <div class="controls-hint">
+            <div>🎮 បញ្ជា: <span class="key-badge">Spacebar</span> ឬ <span class="key-badge">W</span> ឬ <span class="key-badge">🡡 ចុចលើអេក្រង់</span> ដើម្បីលោត</div>
+            <div>🎯 គោលដៅ: រត់ឱ្យដល់ទីបញ្ចប់ <b>300m</b> ដើម្បីឈ្នះ!</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const restartBtn = document.getElementById("restartBtn");
+
+        let gameState = "PLAYING";
+        let coins = 0;
+        let distance = 0;
+        const targetDistance = 300; // កំណត់ចម្ងាយទីបញ្ចប់ (៣០០ ម៉ែត្រ)
+        let speed = 3.5; // ល្បឿនដើរយឺត ងាយស្រួលលេង
+        let frame = 0;
+        let finishLineX = -100;
+
+        // Sound System
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            if (type === 'jump') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(400, audioCtx.currentTime + 0.15);
+                gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.15);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.15);
+            } else if (type === 'coin') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+                osc.frequency.setValueAtTime(1200, audioCtx.currentTime + 0.08);
+                gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.15);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.15);
+            } else if (type === 'hit') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(120, audioCtx.currentTime);
+                osc.frequency.linearRampToValueAtTime(40, audioCtx.currentTime + 0.3);
+                gain.gain.setValueAtTime(0.4, audioCtx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.3);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.3);
+            } else if (type === 'win') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+                osc.frequency.setValueAtTime(600, audioCtx.currentTime + 0.1);
+                osc.frequency.setValueAtTime(800, audioCtx.currentTime + 0.2);
+                gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.4);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.4);
+            }
+        }
+
+        // Hero Character
+        const hero = {
+            x: 80,
+            y: 280,
+            width: 44,
+            height: 60,
+            velocityY: 0,
+            gravity: 0.65,
+            jumpPower: -12.5,
+            isJumping: false,
+            doubleJumpAvailable: true,
+            legAngle: 0,
+            draw() {
+                ctx.save();
+                ctx.translate(this.x + this.width/2, this.y + this.height/2);
+
+                // Shadow
+                ctx.fillStyle = "rgba(0,0,0,0.2)";
+                ctx.beginPath();
+                ctx.ellipse(0, this.height/2 + 2, 20, 6, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                this.legAngle += speed * 0.08;
+                let legOffset = this.isJumping ? 15 : Math.sin(this.legAngle) * 15;
+
+                // Legs
+                ctx.strokeStyle = "#2980b9";
+                ctx.lineWidth = 8;
+                ctx.lineCap = "round";
+                ctx.beginPath();
+                ctx.moveTo(-5, 10);
+                ctx.lineTo(-5 - legOffset, 25);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(5, 10);
+                ctx.lineTo(5 + legOffset, 25);
+                ctx.stroke();
+
+                // Shirt
+                ctx.fillStyle = "#e74c3c";
+                ctx.beginPath();
+                ctx.roundRect(-15, -15, 30, 30, 6);
+                ctx.fill();
+
+                // Backpack
+                ctx.fillStyle = "#8e44ad";
+                ctx.fillRect(-22, -10, 8, 20);
+
+                // Head
+                ctx.fillStyle = "#f3c699";
+                ctx.beginPath();
+                ctx.arc(0, -26, 14, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Bandana
+                ctx.fillStyle = "#2c3e50";
+                ctx.beginPath();
+                ctx.arc(0, -30, 14, Math.PI, 0);
+                ctx.fill();
+
+                ctx.fillStyle = "#f1c40f";
+                ctx.fillRect(-14, -30, 28, 5);
+
+                // Eye
+                ctx.fillStyle = "#000";
+                ctx.beginPath();
+                ctx.arc(5, -26, 2.5, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Arm
+                ctx.strokeStyle = "#e74c3c";
+                ctx.lineWidth = 6;
+                ctx.beginPath();
+                ctx.moveTo(0, -5);
+                ctx.lineTo(12 - legOffset*0.5, 8);
+                ctx.stroke();
+
+                ctx.restore();
+            },
+            update() {
+                this.velocityY += this.gravity;
+                this.y += this.velocityY;
+
+                const groundY = 320 - this.height;
+                if (this.y >= groundY) {
+                    this.y = groundY;
+                    this.velocityY = 0;
+                    this.isJumping = false;
+                    this.doubleJumpAvailable = true;
+                }
+            },
+            jump() {
+                if (!this.isJumping) {
+                    this.velocityY = this.jumpPower;
+                    this.isJumping = true;
+                    playSound('jump');
+                } else if (this.doubleJumpAvailable) {
+                    this.velocityY = this.jumpPower * 0.9;
+                    this.doubleJumpAvailable = false;
+                    playSound('jump');
+                }
+            }
+        };
+
+        let obstacles = [];
+        let itemCoins = [];
+        let particles = [];
+        let clouds = [
+            {x: 100, y: 50, speed: 0.3, scale: 1},
+            {x: 400, y: 80, speed: 0.5, scale: 1.3},
+            {x: 700, y: 40, speed: 0.2, scale: 0.9}
+        ];
+
+        function createObstacle() {
+            if (distance > targetDistance - 40) return; // ឈប់ចេញឧបសគ្គពេលជិតដល់ទីបញ្ចប់
+            const types = ['stump', 'spike', 'crate'];
+            const type = types[Math.floor(Math.random() * types.length)];
+            let width = 40, height = 45;
+            if (type === 'crate') { width = 45; height = 45; }
+            if (type === 'spike') { width = 50; height = 35; }
+
+            obstacles.push({
+                x: canvas.width + 50,
+                y: 320 - height,
+                width: width,
+                height: height,
+                type: type
+            });
+        }
+
+        function createCoin() {
+            if (distance > targetDistance - 30) return;
+            const coinY = 320 - 50 - Math.random() * 100;
+            itemCoins.push({
+                x: canvas.width + 50,
+                y: coinY,
+                size: 14
+            });
+        }
+
+        function addParticle(x, y, color) {
+            for (let i = 0; i < 8; i++) {
+                particles.push({
+                    x: x, y: y,
+                    vx: (Math.random() - 0.5) * 6,
+                    vy: (Math.random() - 0.5) * 6,
+                    size: Math.random() * 5 + 2,
+                    color: color, life: 1
+                });
+            }
+        }
+
+        function drawBackground() {
+            let skyGradient = ctx.createLinearGradient(0, 0, 0, 320);
+            skyGradient.addColorStop(0, "#4a90e2");
+            skyGradient.addColorStop(0.7, "#50e3c2");
+            skyGradient.addColorStop(1, "#b8e994");
+            ctx.fillStyle = skyGradient;
+            ctx.fillRect(0, 0, canvas.width, 320);
+
+            // Sun
+            ctx.fillStyle = "#f1c40f";
+            ctx.beginPath();
+            ctx.arc(700, 70, 35, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Clouds
+            ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+            clouds.forEach(c => {
+                c.x -= c.speed;
+                if (c.x < -100) c.x = canvas.width + 100;
+                ctx.beginPath();
+                ctx.arc(c.x, c.y, 20 * c.scale, 0, Math.PI * 2);
+                ctx.arc(c.x + 20 * c.scale, c.y - 10 * c.scale, 25 * c.scale, 0, Math.PI * 2);
+                ctx.arc(c.x + 45 * c.scale, c.y, 20 * c.scale, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Mountains
+            ctx.fillStyle = "#27ae60";
+            ctx.beginPath();
+            ctx.moveTo(0, 320);
+            ctx.lineTo(150, 180);
+            ctx.lineTo(300, 320);
+            ctx.lineTo(500, 160);
+            ctx.lineTo(700, 320);
+            ctx.lineTo(850, 200);
+            ctx.lineTo(1000, 320);
+            ctx.fill();
+
+            // Ground Track
+            ctx.fillStyle = "#8B5A2B";
+            ctx.fillRect(0, 320, canvas.width, 80);
+            ctx.fillStyle = "#2ecc71";
+            ctx.fillRect(0, 320, canvas.width, 15);
+        }
+
+        function drawFinishLine() {
+            if (finishLineX > -50) {
+                // គូរដងទង់ និងបន្ទាត់ទីបញ្ចប់ (Checkered Finish Line)
+                ctx.fillStyle = "#fff";
+                ctx.fillRect(finishLineX, 120, 20, 200);
+
+                for (let i = 0; i < 10; i++) {
+                    ctx.fillStyle = (i % 2 === 0) ? "#000" : "#fff";
+                    ctx.fillRect(finishLineX, 120 + (i * 20), 20, 20);
+                }
+
+                // ទង់ជាតិជ័យជម្នះលើកំពូល
+                ctx.fillStyle = "#e74c3c";
+                ctx.beginPath();
+                ctx.moveTo(finishLineX + 20, 120);
+                ctx.lineTo(finishLineX + 70, 135);
+                ctx.lineTo(finishLineX + 20, 150);
+                ctx.fill();
+            }
+        }
+
+        function drawUI() {
+            ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+            ctx.roundRect(15, 15, 260, 85, 10);
+            ctx.fill();
+
+            ctx.fillStyle = "#f1c40f";
+            ctx.beginPath();
+            ctx.arc(35, 40, 12, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.font = "bold 18px Arial";
+            ctx.fillStyle = "#fff";
+            ctx.fillText(`កាក់: ${coins}`, 58, 46);
+            ctx.fillText(`ចម្ងាយ: ${Math.floor(distance)}m / ${targetDistance}m`, 35, 80);
+
+            // Progress Bar
+            ctx.fillStyle = "rgba(255,255,255,0.3)";
+            ctx.fillRect(300, 20, 300, 16);
+            let progress = Math.min(distance / targetDistance, 1);
+            ctx.fillStyle = "#2ecc71";
+            ctx.fillRect(300, 20, 300 * progress, 16);
+            ctx.strokeStyle = "#fff";
+            ctx.strokeRect(300, 20, 300, 16);
+        }
+
+        function update() {
+            if (gameState !== "PLAYING") return;
+
+            frame++;
+            if (distance < targetDistance) {
+                distance += speed * 0.04;
+            }
+
+            hero.update();
+
+            // លេចចេញបន្ទាត់ទីបញ្ចប់ពេលដល់ចម្ងាយកំណត់
+            if (distance >= targetDistance && finishLineX === -100) {
+                finishLineX = canvas.width + 50;
+            }
+
+            if (finishLineX > -100) {
+                finishLineX -= speed;
+                if (finishLineX <= hero.x + 10) {
+                    gameState = "WIN";
+                    playSound('win');
+                    restartBtn.style.display = "block";
+                }
+            }
+
+            if (frame % Math.floor(1800 / speed) === 0) createObstacle();
+            if (frame % Math.floor(900 / speed) === 0) createCoin();
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                let obs = obstacles[i];
+                obs.x -= speed;
+
+                if (
+                    hero.x < obs.x + obs.width - 5 &&
+                    hero.x + hero.width > obs.x + 5 &&
+                    hero.y < obs.y + obs.height - 5 &&
+                    hero.y + hero.height > obs.y + 5
+                ) {
+                    gameState = "GAMEOVER";
+                    playSound('hit');
+                    restartBtn.style.display = "block";
+                    addParticle(hero.x + hero.width/2, hero.y + hero.height/2, "#e74c3c");
+                }
+                if (obs.x < -100) obstacles.splice(i, 1);
+            }
+
+            for (let i = itemCoins.length - 1; i >= 0; i--) {
+                let c = itemCoins[i];
+                c.x -= speed;
+
+                let dist = Math.hypot((hero.x + hero.width/2) - c.x, (hero.y + hero.height/2) - c.y);
+                if (dist < hero.width/2 + c.size) {
+                    coins += 1;
+                    playSound('coin');
+                    addParticle(c.x, c.y, "#f1c40f");
+                    itemCoins.splice(i, 1);
+                    continue;
+                }
+                if (c.x < -50) itemCoins.splice(i, 1);
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life -= 0.03;
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+        }
+
+        function render() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawBackground();
+            drawFinishLine();
+
+            itemCoins.forEach(c => {
+                ctx.fillStyle = "#f1c40f";
+                ctx.beginPath();
+                ctx.arc(c.x, c.y, c.size, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            obstacles.forEach(obs => {
+                if (obs.type === 'crate') {
+                    ctx.fillStyle = "#d35400";
+                    ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                } else if (obs.type === 'spike') {
+                    ctx.fillStyle = "#7f8c8d";
+                    ctx.beginPath();
+                    ctx.moveTo(obs.x, obs.y + obs.height);
+                    ctx.lineTo(obs.x + obs.width/2, obs.y);
+                    ctx.lineTo(obs.x + obs.width, obs.y + obs.height);
+                    ctx.fill();
+                } else {
+                    ctx.fillStyle = "#5c3d11";
+                    ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                }
+            });
+
+            particles.forEach(p => {
+                ctx.fillStyle = p.color;
+                ctx.globalAlpha = p.life;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1.0;
+            });
+
+            hero.draw();
+            drawUI();
+
+            if (gameState === "GAMEOVER") {
+                ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.font = "bold 42px Arial";
+                ctx.fillStyle = "#e74c3c";
+                ctx.textAlign = "center";
+                ctx.fillText("💥 បុកឧបសគ្គហើយ (GAME OVER)!", canvas.width / 2, 160);
+            } else if (gameState === "WIN") {
+                ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.font = "bold 46px Arial";
+                ctx.fillStyle = "#f1c40f";
+                ctx.textAlign = "center";
+                ctx.fillText("🏆 អ្នកបានឈ្នះហើយ (VICTORY)! 🎉", canvas.width / 2, 160);
+                ctx.font = "20px Arial";
+                ctx.fillStyle = "#fff";
+                ctx.fillText(`អ្នករត់ដល់ទីបញ្ចប់ 300m និងរើសបាន ${coins} កាក់!`, canvas.width / 2, 210);
+            }
+        }
+
+        function gameLoop() {
+            update();
+            render();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function resetGame() {
+            gameState = "PLAYING";
+            coins = 0; distance = 0; speed = 3.5; frame = 0; finishLineX = -100;
+            obstacles = []; itemCoins = []; particles = [];
+            hero.y = 200; hero.velocityY = 0;
+            restartBtn.style.display = "none";
+        }
+
+        window.addEventListener("keydown", (e) => {
+            if (e.code === "Space" || e.code === "KeyW" || e.code === "ArrowUp") {
+                e.preventDefault();
+                if (gameState === "PLAYING") hero.jump();
+            }
+        });
+
+        canvas.addEventListener("touchstart", (e) => {
+            e.preventDefault();
+            if (gameState === "PLAYING") hero.jump();
+        });
+
+        canvas.addEventListener("click", () => {
+            if (gameState === "PLAYING") hero.jump();
+        });
+
+        gameLoop();
+    </script>
+</body>
+</html>
